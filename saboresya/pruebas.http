@@ -165,7 +165,7 @@ Content-Type: application/json
 POST {{host}}/api/pedidos
 Content-Type: application/json
 
-{ "restauranteId": 1, "items": [
+{ "restauranteId": 1, "items": []}
 
 ### E400.11 Id no numérico en la ruta -> 400
 GET {{host}}/api/pedidos/abc
