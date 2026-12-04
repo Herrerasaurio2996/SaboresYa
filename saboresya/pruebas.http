@@ -1,0 +1,248 @@
+# Pruebas de la API de SaboresYa.
+# Se ejecutan con IntelliJ (HTTP Client) o VS Code (extensión REST Client). Con curl, ver el README.
+#
+# IMPORTANTE:
+#  - Arrancar la aplicación desde cero (los datos están en memoria): mvn spring-boot:run
+#  - Ejecutar las peticiones EN ORDEN. Los pedidos exitosos reciben los ids 1, 2 y 3 en el orden
+#    en que se crean; las peticiones rechazadas NO consumen id.
+#  - La hora es la de Bogotá (America/Bogota). Horarios: Parrilla Don Pepe 08:00-22:00,
+#    Pizzería Napoli 11:00-23:00, Sushi Noche 18:00-23:00. Si ejecutas fuera de horario, las
+#    creaciones de pedido responderán 409 (restaurante cerrado) en vez de 201.
+
+@host = http://localhost:8080
+
+###############################################################################
+# F1 - Restaurantes y carta
+###############################################################################
+
+### F1.1 Listar restaurantes -> 200
+GET {{host}}/api/restaurantes
+
+### F1.2 Carta del restaurante 1 (platos, precio, restringido, disponible) -> 200
+GET {{host}}/api/restaurantes/1/carta
+
+### F1.3 Carta del restaurante 2 (el Tiramisú sale con disponible=false) -> 200
+GET {{host}}/api/restaurantes/2/carta
+
+###############################################################################
+# F2 - Crear pedidos (éxitos)
+###############################################################################
+
+### F2.1 Pedido #1: 2 hamburguesas con queso y papas, moto, primer pedido, propina 2000.
+### Esperado -> 201, estado PENDIENTE, subtotal 53000, envio 6000, descuento 10600, propina 2000, total 50400
+POST {{host}}/api/pedidos
+Content-Type: application/json
+
+{
+  "restauranteId": 1,
+  "items": [
+    { "platoId": 1, "cantidad": 2, "adiciones": ["QUESO", "PAPAS"] }
+  ],
+  "tipoEntrega": "MOTO",
+  "tipoCliente": "PRIMER_PEDIDO",
+  "propina": 2000,
+  "notas": "Sin cebolla"
+}
+
+### F2.2 Pedido #2: 2 pizzas, recoger en el local, cliente normal -> 201, total 48000
+POST {{host}}/api/pedidos
+Content-Type: application/json
+
+{
+  "restauranteId": 2,
+  "items": [
+    { "platoId": 4, "cantidad": 2 }
+  ],
+  "tipoEntrega": "RECOGER",
+  "tipoCliente": "NORMAL"
+}
+
+### F2.3 Pedido #3: 15 churrascos (el máximo permitido), moto, cliente normal -> 201, total 486000
+POST {{host}}/api/pedidos
+Content-Type: application/json
+
+{
+  "restauranteId": 1,
+  "items": [
+    { "platoId": 2, "cantidad": 15 }
+  ],
+  "tipoEntrega": "MOTO",
+  "tipoCliente": "NORMAL"
+}
+
+###############################################################################
+# F3 - Consultar pedido
+###############################################################################
+
+### F3.1 Consultar el pedido 1 -> 200
+GET {{host}}/api/pedidos/1
+
+###############################################################################
+# F4 y F5 - Confirmar, pagar y cancelar
+###############################################################################
+
+### F4.1 Confirmar el pedido 1: PENDIENTE -> CONFIRMADO -> 200
+POST {{host}}/api/pedidos/1/confirmar
+
+### F5.1 Pagar el pedido 1: CONFIRMADO -> PAGADO -> 200
+POST {{host}}/api/pedidos/1/pago
+
+### F4.2 Cancelar el pedido 2: PENDIENTE -> CANCELADO -> 200
+POST {{host}}/api/pedidos/2/cancelar
+
+###############################################################################
+# F6 - Resumen y reportes (después de los pasos anteriores)
+###############################################################################
+
+### F6.1 Resumen -> 200 (creados 3, cancelados 1, pagados 1, platosVendidos 2, ingresos 50400)
+GET {{host}}/api/resumen
+
+### P13.1 Reporte de ventas por plato (solo pedidos pagados) -> 200
+GET {{host}}/api/reportes/platos
+
+### P13.2 Reporte de ventas por restaurante -> 200
+GET {{host}}/api/reportes/restaurantes
+
+###############################################################################
+# ERRORES 400 - solicitud inválida
+###############################################################################
+
+### E400.1 Tipo de entrega desconocido -> 400
+POST {{host}}/api/pedidos
+Content-Type: application/json
+
+{ "restauranteId": 1, "items": [ { "platoId": 1, "cantidad": 2 } ], "tipoEntrega": "DRON", "tipoCliente": "NORMAL" }
+
+### E400.2 Monto mínimo no alcanzado (1 hamburguesa = 18000 < 20000) -> 400
+POST {{host}}/api/pedidos
+Content-Type: application/json
+
+{ "restauranteId": 1, "items": [ { "platoId": 1, "cantidad": 1 } ], "tipoEntrega": "MOTO", "tipoCliente": "NORMAL" }
+
+### E400.3 Producto restringido (licor) sin indicar la edad -> 400
+POST {{host}}/api/pedidos
+Content-Type: application/json
+
+{ "restauranteId": 1, "items": [ { "platoId": 3, "cantidad": 3 } ], "tipoEntrega": "MOTO", "tipoCliente": "NORMAL" }
+
+### E400.4 Producto restringido con edad 16 (menor de 18) -> 400
+POST {{host}}/api/pedidos
+Content-Type: application/json
+
+{ "restauranteId": 1, "items": [ { "platoId": 3, "cantidad": 3 } ], "tipoEntrega": "MOTO", "tipoCliente": "NORMAL", "edadCliente": 16 }
+
+### E400.5 Más de 15 platos (16) -> 400
+POST {{host}}/api/pedidos
+Content-Type: application/json
+
+{ "restauranteId": 1, "items": [ { "platoId": 2, "cantidad": 16 } ], "tipoEntrega": "MOTO", "tipoCliente": "NORMAL" }
+
+### E400.6 Plato que no está en la carta de ese restaurante (el 4 es de Napoli) -> 400
+POST {{host}}/api/pedidos
+Content-Type: application/json
+
+{ "restauranteId": 1, "items": [ { "platoId": 4, "cantidad": 2 } ], "tipoEntrega": "MOTO", "tipoCliente": "NORMAL" }
+
+### E400.7 Bicicleta con 6 platos (máximo 5) -> 400
+POST {{host}}/api/pedidos
+Content-Type: application/json
+
+{ "restauranteId": 1, "items": [ { "platoId": 1, "cantidad": 6 } ], "tipoEntrega": "BICICLETA", "tipoCliente": "NORMAL" }
+
+### E400.8 Adición desconocida -> 400
+POST {{host}}/api/pedidos
+Content-Type: application/json
+
+{ "restauranteId": 1, "items": [ { "platoId": 1, "cantidad": 2, "adiciones": ["CAVIAR"] } ], "tipoEntrega": "MOTO", "tipoCliente": "NORMAL" }
+
+### E400.9 Pedido sin platos -> 400
+POST {{host}}/api/pedidos
+Content-Type: application/json
+
+{ "restauranteId": 1, "items": [], "tipoEntrega": "MOTO", "tipoCliente": "NORMAL" }
+
+### E400.10 JSON roto (llave sin cerrar) -> 400
+POST {{host}}/api/pedidos
+Content-Type: application/json
+
+{ "restauranteId": 1, "items": [
+
+### E400.11 Id no numérico en la ruta -> 400
+GET {{host}}/api/pedidos/abc
+
+### E400.12 Tipo de reporte desconocido -> 400
+GET {{host}}/api/reportes/inventario
+
+###############################################################################
+# ERRORES 404 - no encontrado
+###############################################################################
+
+### E404.1 Pedido inexistente -> 404
+GET {{host}}/api/pedidos/999
+
+### E404.2 Carta de un restaurante inexistente -> 404
+GET {{host}}/api/restaurantes/99/carta
+
+### E404.3 Crear pedido con restaurante inexistente -> 404
+POST {{host}}/api/pedidos
+Content-Type: application/json
+
+{ "restauranteId": 99, "items": [ { "platoId": 1, "cantidad": 2 } ], "tipoEntrega": "MOTO", "tipoCliente": "NORMAL" }
+
+### E404.4 restauranteId ausente: llega como 0 y no existe el restaurante 0 -> 404
+POST {{host}}/api/pedidos
+Content-Type: application/json
+
+{ "items": [ { "platoId": 1, "cantidad": 2 } ], "tipoEntrega": "MOTO", "tipoCliente": "NORMAL" }
+
+### E404.5 Ruta que no existe -> 404
+GET {{host}}/api/ruta-inexistente
+
+###############################################################################
+# ERRORES 409 - conflicto con el estado del sistema
+###############################################################################
+
+### E409.1 Plato agotado (Tiramisú, restaurante 2) -> 409
+POST {{host}}/api/pedidos
+Content-Type: application/json
+
+{ "restauranteId": 2, "items": [ { "platoId": 6, "cantidad": 3 } ], "tipoEntrega": "RECOGER", "tipoCliente": "NORMAL" }
+
+### E409.2 Restaurante cerrado: Sushi Noche solo atiende 18:00-23:00 (hora de Bogotá).
+### Responde 409 fuera de ese horario; dentro del horario respondería 201 (y consumiría un id).
+POST {{host}}/api/pedidos
+Content-Type: application/json
+
+{ "restauranteId": 3, "items": [ { "platoId": 7, "cantidad": 2 } ], "tipoEntrega": "MOTO", "tipoCliente": "NORMAL" }
+
+### E409.3 Confirmar dos veces el pedido 1 (ya está PAGADO) -> 409
+POST {{host}}/api/pedidos/1/confirmar
+
+### E409.4 Pagar dos veces el pedido 1 -> 409
+POST {{host}}/api/pedidos/1/pago
+
+### E409.5 Cancelar un pedido ya pagado (pedido 1) -> 409
+POST {{host}}/api/pedidos/1/cancelar
+
+### E409.6 Pagar un pedido cancelado (pedido 2) -> 409
+POST {{host}}/api/pedidos/2/pago
+
+### E409.7 Confirmar un pedido cancelado (pedido 2) -> 409
+POST {{host}}/api/pedidos/2/confirmar
+
+### E409.8 Pagar el pedido 3 sin haberlo confirmado (está PENDIENTE) -> 409
+POST {{host}}/api/pedidos/3/pago
+
+###############################################################################
+# ERROR 402 - la pasarela externa rechaza el cobro
+###############################################################################
+
+### E402.1 Confirmar el pedido 3 -> 200
+POST {{host}}/api/pedidos/3/confirmar
+
+### E402.2 Pagar el pedido 3 (486000 supera el límite de la pasarela de prueba, 400000) -> 402
+### El pedido sigue CONFIRMADO.
+POST {{host}}/api/pedidos/3/pago
+
+### E402.3 Comprobar que sigue CONFIRMADO -> 200
+GET {{host}}/api/pedidos/3
